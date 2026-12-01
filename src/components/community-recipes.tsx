@@ -49,10 +49,16 @@ function formatMinutes(minutes: number) {
   return rest ? `${hours} ó ${rest} p` : `${hours} óra`;
 }
 
-function splitLines(value: string) {
+// Soronként egy elem. Felsorolásjelet (-, •, *) mindig levágunk; a sorszámot ("1. ", "2) ") csak a lépéseknél,
+// hogy a hozzávalók mennyisége ("500 g liszt", "2 tojás", "2,5 dl tej") megmaradjon.
+function splitLines(value: string, stripNumbering = false) {
   return value
     .split('\n')
-    .map((line) => line.replace(/^[-•*\d.)\s]+/, '').trim())
+    .map((line) => {
+      let text = line.trim().replace(/^[-•*]+\s*/, '');
+      if (stripNumbering) text = text.replace(/^\d+[.)]\s+/, '');
+      return text.trim();
+    })
     .filter(Boolean);
 }
 
@@ -289,7 +295,7 @@ export function NewRecipeModal({
   async function save() {
     if (!familyId || !profile?.id) return;
     const ingredientList = splitLines(ingredients);
-    const stepList = splitLines(steps);
+    const stepList = splitLines(steps, true);
     if (!title.trim()) {
       notify('Hiányzó adat', 'Add meg a recept nevét.');
       return;
