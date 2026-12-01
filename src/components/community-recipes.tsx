@@ -11,6 +11,7 @@ import {
 } from '@/components/community-shared';
 import { radius, shadows, spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/auth-provider';
+import { createFamilyTasks, getFamilyTasks } from '@/services/family-content';
 import type { FavoriteType } from '@/services/favorites';
 import { createRecipe, deleteRecipe, getRecipes, recipeCategories, updateRecipe, type Recipe } from '@/services/recipes';
 import { Ionicons } from '@expo/vector-icons';
@@ -62,6 +63,18 @@ function splitLines(value: string, stripNumbering = false) {
     .filter(Boolean);
 }
 
+const SHOPPING_UNITS =
+  'g|dkg|kg|ml|cl|dl|l|db|csipet|csomag|evőkanál|ek|teáskanál|tk|kávéskanál|kk|szelet|gerezd|fej|szál|marék|doboz|üveg|kanál|konzerv|zacskó';
+const QUANTITY_PATTERN = new RegExp(`^(\\d+(?:[.,/]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,/]\\d+)?)?)\\s*(${SHOPPING_UNITS})?\\.?\\s+(.+)$`, 'iu');
+
+// "500 g liszt" → mennyiség: "500 g", tétel: "liszt"; ha nem értelmezhető, az egész sor a tétel neve.
+function parseIngredient(line: string) {
+  const match = QUANTITY_PATTERN.exec(line.trim());
+  if (!match) return { title: line.trim(), quantity: '' };
+  const quantity = [match[1], match[2]].filter(Boolean).join(' ');
+  return { title: match[3].trim(), quantity };
+}
+
 function toInt(value: string, fallback: number, min: number, max: number) {
   const parsed = Number.parseInt(value, 10);
   if (!Number.isFinite(parsed)) return fallback;
@@ -88,6 +101,9 @@ export function RecipeSheet({
   canDelete: boolean;
 }) {
   const { palette } = usePalette();
+  const { profile } = useAuth();
+  const { familyId } = useFamilyId();
+  const [addingToList, setAddingToList] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
 
@@ -103,6 +119,47 @@ export function RecipeSheet({
   }
   const meta = categoryMeta(recipe.category);
   const favorite = favorites.isFavorite('recipe', recipe.id);
+
+  async function addToShoppingList() {
+    if (!familyId || !profile?.id || !recipe || addingToList) return;
+    setAddingToList(true);
+    try {
+      const existing = await getFamilyTasks(familyId, 'shopping');
+      const openTitles = new Set(
+        existing.filter((item) => !item.completed).map((item) => item.title.trim().toLocaleLowerCase('hu-HU')),
+      );
+      const fresh = recipe.ingredients
+        .map(parseIngredient)
+        .filter((item) => item.title && !openTitles.has(item.title.toLocaleLowerCase('hu-HU')));
+      const skipped = recipe.ingredients.length - fresh.length;
+
+      if (fresh.length === 0) {
+        notify('Már a listán van', 'Minden hozzávaló szerepel a nyitott bevásárlólistán.');
+        return;
+      }
+
+      await createFamilyTasks(
+        fresh.map((item) => ({
+          familyId,
+          profileId: profile.id,
+          assignedToProfileId: null,
+          listType: 'shopping' as const,
+          title: item.title,
+          detail: `Recept: ${recipe.title}`,
+          quantity: item.quantity,
+          dueAt: null,
+        })),
+      );
+      notify(
+        'Hozzáadva a bevásárlólistához',
+        `${fresh.length} hozzávaló felkerült a listára${skipped > 0 ? `, ${skipped} már rajta volt` : ''}.`,
+      );
+    } catch (caught) {
+      notify('Nem sikerült hozzáadni', caught instanceof Error ? caught.message : 'Próbáld újra.');
+    } finally {
+      setAddingToList(false);
+    }
+  }
 
   async function doDelete() {
     setDeleteOpen(false);
@@ -152,6 +209,26 @@ export function RecipeSheet({
               <Text style={[recipeStyles.ingredientText, { color: palette.textPrimary }]}>{item}</Text>
             </View>
           ))}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Hozzávalók a bevásárlólistára"
+            disabled={addingToList}
+            onPress={() => void addToShoppingList()}
+            style={({ pressed }) => [
+              recipeStyles.listButton,
+              { backgroundColor: palette.primary },
+              (addingToList || pressed) && sharedStyles.pressed,
+            ]}
+          >
+            {addingToList ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Ionicons name="cart-outline" size={19} color="#FFFFFF" />
+            )}
+            <Text style={recipeStyles.listButtonText}>
+              {addingToList ? 'Hozzáadás…' : 'Bevásárlólistára'}
+            </Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -741,6 +818,16 @@ const recipeStyles = StyleSheet.create({
   ingredientRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   bullet: { width: 7, height: 7, borderRadius: 4 },
   ingredientText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  listButton: {
+    minHeight: 46,
+    marginTop: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    borderRadius: radius.lg,
+  },
+  listButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
   stepsBlock: { gap: spacing.md },
   stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   stepNumber: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
