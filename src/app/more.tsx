@@ -178,6 +178,13 @@ export default function MoreScreen() {
             palette={palette}
           />
           <MenuItem
+            icon="stats-chart-outline"
+            label="Heti összefoglaló"
+            accent="#8B5CF6"
+            onPress={() => router.push('/weekly-summary')}
+            palette={palette}
+          />
+          <MenuItem
             icon="pulse-outline"
             label="Aktivitásnapló"
             accent="#EC4899"

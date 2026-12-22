@@ -308,7 +308,14 @@ function AppNavigator() {
           <Tabs.Screen name="budget" options={{ href: null, title: 'Költségvetés', tabBarStyle: { display: 'none' } }} />
           <Tabs.Screen name="school-children" options={{ href: null, tabBarStyle: { display: 'none' } }} />
           <Tabs.Screen name="school-calendar" options={{ href: null, title: 'Gyermek naptára', tabBarStyle: { display: 'none' } }} />
-
+          <Tabs.Screen
+            name="weekly-summary"
+            options={{
+              href: null,
+              title: 'Heti összefoglaló',
+              tabBarStyle: { display: 'none' },
+            }}
+          />
           <Tabs.Screen
             name="invitations"
             options={{
