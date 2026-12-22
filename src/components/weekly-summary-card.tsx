@@ -1,4 +1,4 @@
-import { colors, darkColors, radius, shadows, spacing } from '@/constants/theme';
+import { radius, shadows, spacing } from '@/constants/theme';
 import { useTheme } from '@/providers/theme-provider';
 import { getMyFamilies } from '@/services/families';
 import { getWeeklySummary, type WeeklySummary } from '@/services/weekly-summary';
@@ -15,7 +15,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 export function WeeklySummaryCard({ always = false }: { always?: boolean }) {
   const router = useRouter();
   const { isDark } = useTheme();
-  const palette = isDark ? darkColors : colors;
   const [summary, setSummary] = useState<WeeklySummary | null>(null);
 
   const now = new Date();

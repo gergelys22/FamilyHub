@@ -3,7 +3,7 @@ import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { AppState, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { PropsWithChildren, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { colors, darkColors, radius, spacing } from '@/constants/theme';
 import { useTheme } from '@/providers/theme-provider';
@@ -99,7 +99,7 @@ export function SecurityProvider({ children }: PropsWithChildren) {
     await SecureStore.setItemAsync(PIN_KEY, pin);
   }
 
-  async function unlock() {
+  const unlock = useCallback(async () => {
     if (!securityEnabled) {
       setIsLocked(false);
       return true;
@@ -117,7 +117,7 @@ export function SecurityProvider({ children }: PropsWithChildren) {
       }
     }
     return false;
-  }
+  }, [securityEnabled, biometricEnabled]);
 
   async function unlockWithPin() {
     const stored = await SecureStore.getItemAsync(PIN_KEY);
@@ -178,7 +178,7 @@ export function SecurityProvider({ children }: PropsWithChildren) {
       readOfflineData,
       enqueuePendingSync,
     }),
-    [isLocked, securityEnabled, biometricEnabled, isOnline],
+    [isLocked, securityEnabled, biometricEnabled, isOnline, unlock],
   );
 
   return (

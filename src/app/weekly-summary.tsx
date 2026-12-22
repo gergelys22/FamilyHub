@@ -102,24 +102,29 @@ export default function WeeklySummaryScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const families = await getMyFamilies();
-      const id = families[0]?.id;
-      if (!id) throw new Error('Nincs kiválasztott családi kör.');
-      setSummary(await getWeeklySummary(id));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Az összefoglaló betöltése sikertelen.');
-    } finally {
-      setLoading(false);
-    }
+  const fetchSummary = useCallback(async () => {
+    const families = await getMyFamilies();
+    const id = families[0]?.id;
+    if (!id) throw new Error('Nincs kiválasztott családi kör.');
+    return getWeeklySummary(id);
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    fetchSummary()
+      .then((result) => {
+        if (active) setSummary(result);
+      })
+      .catch((caught: unknown) => {
+        if (active) setError(caught instanceof Error ? caught.message : 'Az összefoglaló betöltése sikertelen.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchSummary]);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.background }]} edges={['top']}>
@@ -129,7 +134,16 @@ export default function WeeklySummaryScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Frissítés"
-          onPress={() => void load()}
+          onPress={() => {
+            setLoading(true);
+            setError(null);
+            fetchSummary()
+              .then(setSummary)
+              .catch((caught: unknown) =>
+                setError(caught instanceof Error ? caught.message : 'Az összefoglaló betöltése sikertelen.'),
+              )
+              .finally(() => setLoading(false));
+          }}
           style={[styles.refresh, { backgroundColor: palette.surface, borderColor: palette.border }]}
         >
           <Ionicons name="refresh-outline" size={20} color={palette.primary} />
