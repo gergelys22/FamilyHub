@@ -8,6 +8,7 @@
     "scheme": "familyhub",
     "userInterfaceStyle": "dark",
     "ios": {
+      "bundleIdentifier": "com.gergely2002.familyhub",
       "icon": "./assets/expo.icon",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "A FamilyHub a mikrofont hang- és videóhívásokhoz, valamint hangüzenetek rögzítéséhez használja."
