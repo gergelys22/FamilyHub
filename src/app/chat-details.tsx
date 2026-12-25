@@ -29,6 +29,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -37,9 +38,10 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function formatElapsed(milliseconds: number) {
   const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
@@ -56,6 +58,8 @@ export default function ChatDetailsScreen() {
   const router = useRouter();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const { profile } = useAuth();
   const { placeCall } = useCall();
   const { conversationId } = useLocalSearchParams<{ conversationId?: string }>();
@@ -66,6 +70,7 @@ export default function ChatDetailsScreen() {
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [actionMessage, setActionMessage] = useState<ChatMessage | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChatMessage | null>(null);
+  const [viewerImage, setViewerImage] = useState<{ uri: string; name: string } | null>(null);
   const { messages, loading, error, send, sendAttachment, edit, remove } = useChatMessages(
     conversationId ?? null,
     profile?.id ?? null,
@@ -329,7 +334,13 @@ export default function ChatDetailsScreen() {
               <View key={message.id} style={[styles.messageBlock, mine && styles.mineBlock]}>
                 {isGroup && !mine ? <Text style={styles.author}>{message.sender.display_name}</Text> : null}
                 {message.attachments.map((attachment) => (
-                  <ChatAttachmentView key={attachment.id} attachment={attachment} mine={mine} palette={palette} />
+                  <ChatAttachmentView
+                    key={attachment.id}
+                    attachment={attachment}
+                    mine={mine}
+                    palette={palette}
+                    onImagePress={(image, uri) => setViewerImage({ uri, name: image.file_name })}
+                  />
                 ))}
                 {hasBody ? (
                   <Pressable
@@ -494,6 +505,40 @@ export default function ChatDetailsScreen() {
       />
 
       <Modal
+        visible={viewerImage !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setViewerImage(null)}
+      >
+        <View style={styles.viewer}>
+          {viewerImage ? (
+            <Image
+              accessibilityLabel={viewerImage.name}
+              source={{ uri: viewerImage.uri }}
+              resizeMode="contain"
+              style={{ width, height: height * 0.82 }}
+            />
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Képnézegető bezárása"
+            onPress={() => setViewerImage(null)}
+            style={[styles.viewerClose, { top: insets.top + spacing.md }]}
+          >
+            <Ionicons name="close" size={26} color="#FFFFFF" />
+          </Pressable>
+          {viewerImage ? (
+            <View style={[styles.viewerCaption, { bottom: insets.bottom + spacing.lg }]}>
+              <Text numberOfLines={1} style={styles.viewerCaptionText}>
+                {viewerImage.name}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+
+      <Modal
         visible={attachMenuVisible}
         transparent
         animationType="slide"
@@ -580,4 +625,26 @@ const styles = StyleSheet.create({
   menuIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
   menuLabel: { flex: 1, fontSize: 14, fontWeight: '800' },
   menuHint: { marginTop: spacing.xs, fontSize: 11, textAlign: 'center' },
+  viewer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(8, 18, 35, 0.97)' },
+  viewerClose: {
+    position: 'absolute',
+    zIndex: 2,
+    right: spacing.lg,
+    width: 46,
+    height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.round,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  viewerCaption: {
+    position: 'absolute',
+    alignSelf: 'center',
+    maxWidth: '80%',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radius.round,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  viewerCaptionText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
 });

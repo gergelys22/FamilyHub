@@ -11,6 +11,7 @@ type Props = {
   attachment: ChatAttachment;
   mine: boolean;
   palette: Palette;
+  onImagePress: (attachment: ChatAttachment, url: string) => void;
 };
 
 function formatDuration(totalSeconds: number) {
@@ -99,7 +100,7 @@ function AudioAttachment({
   );
 }
 
-export function ChatAttachmentView({ attachment, mine, palette }: Props) {
+export function ChatAttachmentView({ attachment, mine, palette, onImagePress }: Props) {
   const { url, failed } = useAttachmentUrl(attachment.storage_path);
   const textColor = mine ? palette.white : palette.textPrimary;
 
@@ -108,7 +109,7 @@ export function ChatAttachmentView({ attachment, mine, palette }: Props) {
       <Pressable
         accessibilityLabel={`Kép megnyitása: ${attachment.file_name}`}
         disabled={!url}
-        onPress={() => url && openUrl(url)}
+        onPress={() => url && onImagePress(attachment, url)}
         style={styles.imageWrap}
       >
         {url ? (
