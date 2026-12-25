@@ -13,6 +13,11 @@
       "distribution": "internal",
       "environment": "preview"
     },
+    "family-beta": {
+      "extends": "production",
+      "distribution": "internal",
+      "environment": "production"
+    },
     "production": {
       "autoIncrement": true,
       "environment": "production"
