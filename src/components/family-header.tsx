@@ -10,6 +10,7 @@ type FamilyHeaderProps = {
   userInitial?: string;
   unreadNotificationCount?: number;
   unreadMessageCount?: number;
+  onSearchPress?: () => void;
   onNotificationsPress?: () => void;
   onMessagesPress?: () => void;
   onProfilePress?: () => void;
@@ -23,6 +24,7 @@ export function FamilyHeader({
   userInitial = 'A',
   unreadNotificationCount = 0,
   unreadMessageCount = 0,
+  onSearchPress,
   onNotificationsPress,
   onMessagesPress,
   onProfilePress,
@@ -59,6 +61,20 @@ export function FamilyHeader({
       </View>
 
       <View style={styles.actions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Keresés a családi tartalmak között"
+          hitSlop={8}
+          onPress={onSearchPress}
+          style={({ pressed }) => [
+            styles.iconButton,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+            pressed && styles.pressed,
+          ]}
+        >
+          <Ionicons name="search-outline" size={21} color={palette.textSecondary} />
+        </Pressable>
+
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={

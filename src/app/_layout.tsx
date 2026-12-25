@@ -317,6 +317,14 @@ function AppNavigator() {
             }}
           />
           <Tabs.Screen
+            name="search"
+            options={{
+              href: null,
+              title: 'Családi keresés',
+              tabBarStyle: { display: 'none' },
+            }}
+          />
+          <Tabs.Screen
             name="invitations"
             options={{
               href: null,

@@ -253,6 +253,7 @@ export default function MapScreen() {
           userInitial={userInitial}
           unreadNotificationCount={unreadCount}
           unreadMessageCount={unreadMessageCount}
+          onSearchPress={() => router.push('/search')}
           onNotificationsPress={() => router.push('/notifications')}
           onMessagesPress={() => router.push('/messages')}
           onProfilePress={() => router.push('/profile')}
