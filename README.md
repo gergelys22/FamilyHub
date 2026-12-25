@@ -25,6 +25,17 @@ In the output, you'll find options to open the app in a
 
 You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
 
+## Testing
+
+Run the automated unit and component tests with:
+
+```bash
+npm test
+```
+
+Run the same tests with a coverage report using `npm run test:coverage`, or start Jest in watch mode with `npm run test:watch`.
+The current suite mocks Supabase, so tests never access a configured remote project. End-to-end flows require a separate test backend and a simulator.
+
 ## Get a fresh project
 
 When you're ready, run:
