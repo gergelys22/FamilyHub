@@ -2,6 +2,22 @@ import { supabase } from '@/lib/supabase';
 
 export const COMMUNITY_BUCKET = 'community-media';
 
+export const COMMUNITY_REACTION_TYPES = ['like', 'love', 'sad', 'hug', 'angry'] as const;
+export type CommunityReactionType = (typeof COMMUNITY_REACTION_TYPES)[number];
+
+export const communityReactionOptions: {
+  type: CommunityReactionType;
+  emoji: string;
+  label: string;
+  color: string;
+}[] = [
+  { type: 'like', emoji: '👍', label: 'Tetszik', color: '#3478F6' },
+  { type: 'love', emoji: '❤️', label: 'Szív', color: '#E64B70' },
+  { type: 'sad', emoji: '😢', label: 'Szomorú', color: '#E8A838' },
+  { type: 'hug', emoji: '🤗', label: 'Ölelés', color: '#9B6BE8' },
+  { type: 'angry', emoji: '😡', label: 'Dühítő', color: '#E05252' },
+];
+
 export type CommunityPost = {
   id: string;
   family_id: string;
@@ -14,6 +30,8 @@ export type CommunityPost = {
   media_url: string | null;
   reaction_count: number;
   liked_by_me: boolean;
+  my_reaction: CommunityReactionType | null;
+  reaction_counts: Record<CommunityReactionType, number>;
   comment_count: number;
 };
 
@@ -38,9 +56,32 @@ type PostRow = {
   author: { display_name: string } | { display_name: string }[] | null;
 };
 
+type ReactionRow = {
+  post_id: string;
+  profile_id: string;
+  reaction_type: CommunityReactionType;
+};
+
 function authorName(author: PostRow['author']) {
   const value = Array.isArray(author) ? author[0] : author;
   return value?.display_name ?? 'Családtag';
+}
+
+function summarizeReactions(reactions: ReactionRow[], postId: string, myProfileId: string | null) {
+  const counts = Object.fromEntries(
+    COMMUNITY_REACTION_TYPES.map((type) => [type, 0]),
+  ) as Record<CommunityReactionType, number>;
+  let myReaction: CommunityReactionType | null = null;
+  let total = 0;
+
+  reactions.forEach((reaction) => {
+    if (reaction.post_id !== postId) return;
+    counts[reaction.reaction_type] += 1;
+    total += 1;
+    if (reaction.profile_id === myProfileId) myReaction = reaction.reaction_type;
+  });
+
+  return { counts, myReaction, total };
 }
 
 export async function signMediaPaths(paths: string[]) {
@@ -80,38 +121,38 @@ export async function getCommunityPosts(familyId: string, myProfileId: string | 
 
   const ids = rows.map((row) => row.id);
   const [reactions, comments, urls] = await Promise.all([
-    supabase.from('community_reactions').select('post_id, profile_id').in('post_id', ids),
+    supabase.from('community_reactions').select('post_id, profile_id, reaction_type').in('post_id', ids),
     supabase.from('community_comments').select('post_id').in('post_id', ids),
     signMediaPaths(rows.map((row) => row.media_path ?? '')),
   ]);
   if (reactions.error) throw reactions.error;
   if (comments.error) throw comments.error;
 
-  const reactionCount = new Map<string, number>();
-  const liked = new Set<string>();
-  (reactions.data ?? []).forEach((item) => {
-    reactionCount.set(item.post_id, (reactionCount.get(item.post_id) ?? 0) + 1);
-    if (item.profile_id === myProfileId) liked.add(item.post_id);
-  });
+  const reactionRows = (reactions.data ?? []) as ReactionRow[];
   const commentCount = new Map<string, number>();
   (comments.data ?? []).forEach((item) => {
     commentCount.set(item.post_id, (commentCount.get(item.post_id) ?? 0) + 1);
   });
 
-  return rows.map<CommunityPost>((row) => ({
-    id: row.id,
-    family_id: row.family_id,
-    author_profile_id: row.author_profile_id,
-    body: row.body,
-    media_path: row.media_path,
-    created_at: row.created_at,
-    edited_at: row.edited_at ?? null,
-    author_name: authorName(row.author),
-    media_url: row.media_path ? (urls.get(row.media_path) ?? null) : null,
-    reaction_count: reactionCount.get(row.id) ?? 0,
-    liked_by_me: liked.has(row.id),
-    comment_count: commentCount.get(row.id) ?? 0,
-  }));
+  return rows.map<CommunityPost>((row) => {
+    const reactions = summarizeReactions(reactionRows, row.id, myProfileId);
+    return {
+      id: row.id,
+      family_id: row.family_id,
+      author_profile_id: row.author_profile_id,
+      body: row.body,
+      media_path: row.media_path,
+      created_at: row.created_at,
+      edited_at: row.edited_at ?? null,
+      author_name: authorName(row.author),
+      media_url: row.media_path ? (urls.get(row.media_path) ?? null) : null,
+      reaction_count: reactions.total,
+      liked_by_me: reactions.myReaction === 'love',
+      my_reaction: reactions.myReaction,
+      reaction_counts: reactions.counts,
+      comment_count: commentCount.get(row.id) ?? 0,
+    };
+  });
 }
 
 export async function getCommunityPostsByIds(ids: string[], myProfileId: string | null) {
@@ -124,25 +165,36 @@ export async function getCommunityPostsByIds(ids: string[], myProfileId: string 
   if (error) throw error;
   const rows = (data ?? []) as unknown as PostRow[];
   const urls = await signMediaPaths(rows.map((row) => row.media_path ?? ''));
-  const { data: reactions } = await supabase
+  const { data: reactions, error: reactionError } = await supabase
     .from('community_reactions')
-    .select('post_id, profile_id')
+    .select('post_id, profile_id, reaction_type')
     .in('post_id', ids);
-  const { data: comments } = await supabase.from('community_comments').select('post_id').in('post_id', ids);
-  return rows.map<CommunityPost>((row) => ({
-    id: row.id,
-    family_id: row.family_id,
-    author_profile_id: row.author_profile_id,
-    body: row.body,
-    media_path: row.media_path,
-    created_at: row.created_at,
-    edited_at: row.edited_at ?? null,
-    author_name: authorName(row.author),
-    media_url: row.media_path ? (urls.get(row.media_path) ?? null) : null,
-    reaction_count: (reactions ?? []).filter((item) => item.post_id === row.id).length,
-    liked_by_me: (reactions ?? []).some((item) => item.post_id === row.id && item.profile_id === myProfileId),
-    comment_count: (comments ?? []).filter((item) => item.post_id === row.id).length,
-  }));
+  const { data: comments, error: commentError } = await supabase
+    .from('community_comments')
+    .select('post_id')
+    .in('post_id', ids);
+  if (reactionError) throw reactionError;
+  if (commentError) throw commentError;
+  const reactionRows = (reactions ?? []) as ReactionRow[];
+  return rows.map<CommunityPost>((row) => {
+    const reactions = summarizeReactions(reactionRows, row.id, myProfileId);
+    return {
+      id: row.id,
+      family_id: row.family_id,
+      author_profile_id: row.author_profile_id,
+      body: row.body,
+      media_path: row.media_path,
+      created_at: row.created_at,
+      edited_at: row.edited_at ?? null,
+      author_name: authorName(row.author),
+      media_url: row.media_path ? (urls.get(row.media_path) ?? null) : null,
+      reaction_count: reactions.total,
+      liked_by_me: reactions.myReaction === 'love',
+      my_reaction: reactions.myReaction,
+      reaction_counts: reactions.counts,
+      comment_count: (comments ?? []).filter((item) => item.post_id === row.id).length,
+    };
+  });
 }
 
 export async function createCommunityPost(input: {
@@ -169,11 +221,18 @@ export async function deleteCommunityPost(postId: string, mediaPath?: string | n
   if (mediaPath) await supabase.storage.from(COMMUNITY_BUCKET).remove([mediaPath]);
 }
 
-export async function setPostReaction(postId: string, profileId: string, liked: boolean) {
-  if (liked) {
+export async function setPostReaction(
+  postId: string,
+  profileId: string,
+  reactionType: CommunityReactionType | null,
+) {
+  if (reactionType) {
     const { error } = await supabase
       .from('community_reactions')
-      .upsert({ post_id: postId, profile_id: profileId }, { onConflict: 'post_id,profile_id' });
+      .upsert(
+        { post_id: postId, profile_id: profileId, reaction_type: reactionType },
+        { onConflict: 'post_id,profile_id' },
+      );
     if (error) throw error;
     return;
   }

@@ -20,11 +20,13 @@ import {
   deletePostComment,
   getCommunityPosts,
   getPostComments,
+  communityReactionOptions,
   setPostReaction,
   updateCommunityPost,
   updatePostComment,
   type CommunityComment,
   type CommunityPost,
+  type CommunityReactionType,
 } from '@/services/community';
 import type { FavoriteType } from '@/services/favorites';
 import { Ionicons } from '@expo/vector-icons';
@@ -33,11 +35,14 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Modal,
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type FavoriteApi = {
   isFavorite: (type: FavoriteType, id: string) => boolean;
@@ -52,15 +57,18 @@ function CommentsSheet({
   post,
   onClose,
   onChanged,
+  inline = false,
 }: {
   post: CommunityPost | null;
   onClose: () => void;
   onChanged: () => void;
+  inline?: boolean;
 }) {
   const { palette } = usePalette();
   const { profile } = useAuth();
   const [comments, setComments] = useState<CommunityComment[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(post !== null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
@@ -79,10 +87,15 @@ function CommentsSheet({
     let active = true;
     void getPostComments(postId)
       .then((items) => {
-        if (active) setComments(items);
+        if (active) {
+          setComments(items);
+          setLoadError(null);
+        }
       })
-      .catch(() => {
-        // A lista üresen marad, a következő megnyitáskor újra próbálkozik.
+      .catch((caught: unknown) => {
+        if (active) {
+          setLoadError(caught instanceof Error ? caught.message : 'A hozzászólások betöltése sikertelen.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -132,9 +145,10 @@ function CommentsSheet({
     }
   }
 
-  return (
-    <Sheet visible={post !== null} onClose={onClose} title="Hozzászólások" icon="chatbubbles" maxHeight="85%">
+  const content = (
+    <>
       {loading && comments.length === 0 ? <ActivityIndicator color={palette.primary} /> : null}
+      {loadError ? <Text style={[feedStyles.noComments, { color: palette.danger }]}>{loadError}</Text> : null}
       {!loading && comments.length === 0 ? (
         <Text style={[feedStyles.noComments, { color: palette.textMuted }]}>
           Még nincs hozzászólás. Légy te az első!
@@ -235,6 +249,132 @@ function CommentsSheet({
         onCancel={() => setNotice(null)}
         palette={palette}
       />
+    </>
+  );
+
+  return inline ? (
+    <View style={feedStyles.inlineComments}>{content}</View>
+  ) : (
+    <Sheet visible={post !== null} onClose={onClose} title="Hozzászólások" icon="chatbubbles" maxHeight="85%">
+      {content}
+    </Sheet>
+  );
+}
+
+function ReactionButtons({
+  post,
+  onReaction,
+  showLabels = false,
+}: {
+  post: CommunityPost;
+  onReaction: (type: CommunityReactionType) => void;
+  showLabels?: boolean;
+}) {
+  const { palette } = usePalette();
+
+  return (
+    <View style={[feedStyles.reactionRow, showLabels && feedStyles.reactionRowLabeled]}>
+      {communityReactionOptions.map((option) => {
+        const selected = post.my_reaction === option.type;
+        const count = post.reaction_counts[option.type];
+        return (
+          <Pressable
+            key={option.type}
+            accessibilityRole="button"
+            accessibilityLabel={`${option.label} reakció${count > 0 ? `, ${count}` : ''}`}
+            accessibilityState={{ selected }}
+            onPress={() => onReaction(option.type)}
+            style={[
+              feedStyles.reactionButton,
+              showLabels && feedStyles.reactionButtonLabeled,
+              {
+                backgroundColor: selected ? `${option.color}20` : palette.surfaceElevated,
+                borderColor: selected ? `${option.color}80` : palette.border,
+              },
+            ]}
+          >
+            <Text style={feedStyles.reactionEmoji}>{option.emoji}</Text>
+            {showLabels ? (
+              <Text style={[feedStyles.reactionLabel, { color: selected ? option.color : palette.textSecondary }]}>
+                {option.label}
+              </Text>
+            ) : count > 0 ? (
+              <Text style={[feedStyles.reactionCount, { color: selected ? option.color : palette.textMuted }]}>
+                {count}
+              </Text>
+            ) : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function PostDetailsSheet({
+  post,
+  onClose,
+  onImagePress,
+  onReaction,
+  onChanged,
+}: {
+  post: CommunityPost | null;
+  onClose: () => void;
+  onImagePress: (uri: string) => void;
+  onReaction: (postId: string, type: CommunityReactionType) => void;
+  onChanged: () => void;
+}) {
+  const { palette } = usePalette();
+  const mediaUrl = post?.media_url;
+
+  return (
+    <Sheet
+      visible={post !== null}
+      onClose={onClose}
+      title="Bejegyzés részletei"
+      icon="chatbubble-ellipses"
+      maxHeight="92%"
+    >
+      {post ? (
+        <View style={feedStyles.detailsContent}>
+          <View style={feedStyles.postHeader}>
+            <Avatar name={post.author_name} size={44} />
+            <View style={feedStyles.flex}>
+              <Text style={[feedStyles.author, { color: palette.textPrimary }]}>{post.author_name}</Text>
+              <Text style={[feedStyles.time, { color: palette.textMuted }]}>
+                {timeAgo(post.created_at)}
+                {post.edited_at ? ' · szerkesztve' : ''}
+              </Text>
+            </View>
+          </View>
+          {post.body ? <Text style={[feedStyles.detailsBody, { color: palette.textPrimary }]}>{post.body}</Text> : null}
+          {mediaUrl ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Bejegyzés képének teljes képernyős megnyitása"
+              onPress={() => onImagePress(mediaUrl)}
+            >
+              <Image source={{ uri: mediaUrl }} style={[feedStyles.detailsMedia, { backgroundColor: palette.surfaceMuted }]} />
+            </Pressable>
+          ) : null}
+          <ReactionButtons
+            post={post}
+            showLabels
+            onReaction={(type) => onReaction(post.id, type)}
+          />
+          <View style={[feedStyles.detailsDivider, { backgroundColor: palette.border }]} />
+          <View style={feedStyles.detailsCommentsHeader}>
+            <Text style={[feedStyles.detailsCommentsTitle, { color: palette.textPrimary }]}>Hozzászólások</Text>
+            <Text style={[feedStyles.commentTime, { color: palette.textMuted }]}>{post.comment_count}</Text>
+          </View>
+          <CommentsSheet
+            key={post.id}
+            post={post}
+            inline
+            onClose={() => undefined}
+            onChanged={onChanged}
+          />
+        </View>
+      ) : null}
     </Sheet>
   );
 }
@@ -475,6 +615,9 @@ export function FeedTab({
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [commentPost, setCommentPost] = useState<CommunityPost | null>(null);
+  const [detailsPostId, setDetailsPostId] = useState<string | null>(null);
+  const [imageViewerUri, setImageViewerUri] = useState<string | null>(null);
+  const [returnToDetailsId, setReturnToDetailsId] = useState<string | null>(null);
   const [editPost, setEditPost] = useState<CommunityPost | null>(null);
   const [menuPost, setMenuPost] = useState<CommunityPost | null>(null);
   const [deletePost, setDeletePost] = useState<CommunityPost | null>(null);
@@ -484,6 +627,17 @@ export function FeedTab({
     setNotice({ title, message });
   }
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const imageTransition = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const detailsPost = posts.find((post) => post.id === detailsPostId) ?? null;
+
+  useEffect(
+    () => () => {
+      if (imageTransition.current) clearTimeout(imageTransition.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!familyId) return;
@@ -525,17 +679,55 @@ export function FeedTab({
     };
   }, [familyId]);
 
-  function toggleLike(post: CommunityPost) {
+  function reactToPost(postId: string, type: CommunityReactionType) {
     if (!profileId) return;
-    const next = !post.liked_by_me;
+    const post = posts.find((item) => item.id === postId);
+    if (!post) return;
+    const next = post.my_reaction === type ? null : type;
+    const reactionCounts = { ...post.reaction_counts };
+    if (post.my_reaction) reactionCounts[post.my_reaction] = Math.max(0, reactionCounts[post.my_reaction] - 1);
+    if (next) reactionCounts[next] += 1;
+    const reactionCount = Object.values(reactionCounts).reduce((total, count) => total + count, 0);
+
     setPosts((current) =>
       current.map((item) =>
-        item.id === post.id
-          ? { ...item, liked_by_me: next, reaction_count: item.reaction_count + (next ? 1 : -1) }
+        item.id === postId
+          ? {
+              ...item,
+              my_reaction: next,
+              liked_by_me: next === 'love',
+              reaction_counts: reactionCounts,
+              reaction_count: reactionCount,
+            }
           : item,
       ),
     );
-    void setPostReaction(post.id, profileId, next).catch(() => setVersion((current) => current + 1));
+    void setPostReaction(postId, profileId, next).catch((caught: unknown) => {
+      notify('A reakció mentése sikertelen', caught instanceof Error ? caught.message : 'Próbáld újra.');
+      setVersion((current) => current + 1);
+    });
+  }
+
+  function openImageViewer(uri: string) {
+    setReturnToDetailsId(detailsPostId);
+    setDetailsPostId(null);
+    if (imageTransition.current) clearTimeout(imageTransition.current);
+    imageTransition.current = setTimeout(() => {
+      setImageViewerUri(uri);
+      imageTransition.current = null;
+    }, 300);
+  }
+
+  function closeImageViewer() {
+    setImageViewerUri(null);
+    const postId = returnToDetailsId;
+    setReturnToDetailsId(null);
+    if (!postId) return;
+    if (imageTransition.current) clearTimeout(imageTransition.current);
+    imageTransition.current = setTimeout(() => {
+      setDetailsPostId(postId);
+      imageTransition.current = null;
+    }, 250);
   }
 
   async function confirmDeletePost() {
@@ -619,14 +811,21 @@ export function FeedTab({
             style={[feedStyles.post, { backgroundColor: palette.surface, borderColor: palette.border }, shadows.card]}
           >
             <View style={feedStyles.postHeader}>
-              <Avatar name={post.author_name} size={40} />
-              <View style={feedStyles.flex}>
-                <Text style={[feedStyles.author, { color: palette.textPrimary }]}>{post.author_name}</Text>
-                <Text style={[feedStyles.time, { color: palette.textMuted }]}>
-                  {timeAgo(post.created_at)}
-                  {post.edited_at ? ' · szerkesztve' : ''}
-                </Text>
-              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Bejegyzés részleteinek megnyitása"
+                onPress={() => setDetailsPostId(post.id)}
+                style={feedStyles.postIdentity}
+              >
+                <Avatar name={post.author_name} size={40} />
+                <View style={feedStyles.flex}>
+                  <Text style={[feedStyles.author, { color: palette.textPrimary }]}>{post.author_name}</Text>
+                  <Text style={[feedStyles.time, { color: palette.textMuted }]}>
+                    {timeAgo(post.created_at)}
+                    {post.edited_at ? ' · szerkesztve' : ''}
+                  </Text>
+                </View>
+              </Pressable>
               {mine ? (
                 <Pressable
                   accessibilityRole="button"
@@ -639,27 +838,28 @@ export function FeedTab({
               ) : null}
             </View>
 
-            {post.body ? <Text style={[feedStyles.body, { color: palette.textPrimary }]}>{post.body}</Text> : null}
-
-            {post.media_url ? (
-              <Image source={{ uri: post.media_url }} style={[feedStyles.media, { backgroundColor: palette.surfaceMuted }]} />
-            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Bejegyzés részleteinek megnyitása"
+              onPress={() => setDetailsPostId(post.id)}
+              style={({ pressed }) => [feedStyles.postPreview, pressed && sharedStyles.pressed]}
+            >
+              {post.body ? (
+                <Text numberOfLines={5} style={[feedStyles.body, { color: palette.textPrimary }]}>
+                  {post.body}
+                </Text>
+              ) : null}
+              {post.media_url ? (
+                <Image
+                  source={{ uri: post.media_url }}
+                  style={[feedStyles.media, { backgroundColor: palette.surfaceMuted }]}
+                />
+              ) : null}
+              <Text style={[feedStyles.openDetails, { color: palette.primary }]}>Részletek és hozzászólások</Text>
+            </Pressable>
 
             <View style={feedStyles.actions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={post.liked_by_me ? 'Kedvelés visszavonása' : 'Kedvelés'}
-                accessibilityState={{ selected: post.liked_by_me }}
-                onPress={() => toggleLike(post)}
-                style={feedStyles.action}
-              >
-                <Ionicons
-                  name={post.liked_by_me ? 'heart' : 'heart-outline'}
-                  size={22}
-                  color={post.liked_by_me ? palette.danger : palette.textSecondary}
-                />
-                <Text style={[feedStyles.actionText, { color: palette.textSecondary }]}>{post.reaction_count}</Text>
-              </Pressable>
+              <ReactionButtons post={post} onReaction={(type) => reactToPost(post.id, type)} />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Hozzászólások megnyitása"
@@ -698,10 +898,45 @@ export function FeedTab({
       ) : null}
 
       <CommentsSheet
+        key={commentPost?.id ?? 'no-comments'}
         post={commentPost}
         onClose={() => setCommentPost(null)}
         onChanged={() => setVersion((current) => current + 1)}
       />
+
+      <PostDetailsSheet
+        post={detailsPost}
+        onClose={() => setDetailsPostId(null)}
+        onImagePress={openImageViewer}
+        onReaction={reactToPost}
+        onChanged={() => setVersion((current) => current + 1)}
+      />
+
+      <Modal
+        visible={imageViewerUri !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={closeImageViewer}
+      >
+        <View style={feedStyles.imageViewer}>
+          {imageViewerUri ? (
+            <Image
+              source={{ uri: imageViewerUri }}
+              resizeMode="contain"
+              style={{ width, height: height * 0.84 }}
+            />
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Képnézegető bezárása"
+            onPress={closeImageViewer}
+            style={[feedStyles.imageViewerClose, { top: insets.top + spacing.md }]}
+          >
+            <Ionicons name="close" size={26} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      </Modal>
 
       <ActionSheet
         visible={menuPost !== null}
@@ -768,6 +1003,30 @@ const feedStyles = StyleSheet.create({
   commentText: { fontSize: 14, lineHeight: 20 },
   commentComposer: { marginTop: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sendButton: { width: 50, height: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 25 },
+  inlineComments: { gap: spacing.md },
+  detailsContent: { gap: spacing.md },
+  detailsBody: { fontSize: 16, lineHeight: 24 },
+  detailsMedia: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.lg },
+  detailsDivider: { height: StyleSheet.hairlineWidth, marginVertical: spacing.xs },
+  detailsCommentsHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  detailsCommentsTitle: { fontSize: 16, fontWeight: '900' },
+  reactionRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  reactionRowLabeled: { flexWrap: 'wrap', gap: spacing.xs },
+  reactionButton: {
+    minWidth: 32,
+    height: 32,
+    paddingHorizontal: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    borderWidth: 1,
+    borderRadius: radius.round,
+  },
+  reactionButtonLabeled: { minWidth: 0, height: 36, paddingHorizontal: spacing.sm },
+  reactionEmoji: { fontSize: 16 },
+  reactionCount: { fontSize: 9, fontWeight: '900' },
+  reactionLabel: { fontSize: 11, fontWeight: '800' },
   previewWrap: { borderRadius: radius.lg, overflow: 'hidden' },
   preview: { width: '100%', aspectRatio: 4 / 3 },
   previewRemove: {
@@ -790,4 +1049,24 @@ const feedStyles = StyleSheet.create({
     borderRadius: radius.lg,
   },
   photoButtonText: { flex: 1, fontWeight: '800' },
+  postIdentity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  postPreview: { gap: spacing.sm },
+  openDetails: { fontSize: 11, fontWeight: '800' },
+  imageViewer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(8, 18, 35, 0.97)',
+  },
+  imageViewerClose: {
+    position: 'absolute',
+    zIndex: 2,
+    right: spacing.lg,
+    width: 46,
+    height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.round,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
 });
