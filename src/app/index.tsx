@@ -4,17 +4,18 @@ import { PresenceDot } from '@/components/presence-dot';
 import { colors, darkColors, radius, shadows, spacing } from '@/constants/theme';
 import { useNotifications } from '@/hooks/use-notifications';
 import { useUnreadMessages } from '@/hooks/use-unread-messages';
+import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth-provider';
 import { usePresence } from '@/providers/presence-provider';
 import { useTheme } from '@/providers/theme-provider';
 import { getChatConversations } from '@/services/chat';
 import { getFamilyEvents, type FamilyEvent } from '@/services/events';
-import type { Family } from '@/services/families';
+import { getFamilyMembers, type Family, type FamilyMember } from '@/services/families';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 type Palette = typeof colors | typeof darkColors;
@@ -190,6 +191,56 @@ function QuickAccessCard({
   );
 }
 
+function FamilyMemberAvatar({
+  member,
+  avatarUri,
+  isOnline,
+  isCurrentProfile,
+  palette,
+}: {
+  member: FamilyMember;
+  avatarUri?: string;
+  isOnline: boolean;
+  isCurrentProfile: boolean;
+  palette: Palette;
+}) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const name = member.nickname?.trim() || member.display_name;
+  const initial = name.trim().charAt(0).toLocaleUpperCase('hu-HU') || '?';
+  const showImage = Boolean(avatarUri && failedUri !== avatarUri);
+
+  return (
+    <View style={styles.person}>
+      <View
+        style={[
+          styles.avatarRing,
+          { borderColor: isCurrentProfile ? palette.primary : palette.borderStrong },
+        ]}
+      >
+        <View style={[styles.avatar, { backgroundColor: palette.primary }]}>
+          {showImage ? (
+            <Image
+              source={{ uri: avatarUri }}
+              style={styles.avatarImage}
+              onError={() => setFailedUri(avatarUri ?? null)}
+            />
+          ) : (
+            <Text style={styles.avatarText}>{initial}</Text>
+          )}
+        </View>
+        <PresenceDot
+          visible={isOnline}
+          size={14}
+          style={StyleSheet.flatten([styles.onlineDot, { borderColor: palette.background }])}
+        />
+      </View>
+      <Text numberOfLines={1} style={[styles.personName, { color: palette.textPrimary }]}>
+        {name}
+      </Text>
+    </View>
+  );
+}
+
 export default function HomeScreen() {
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
@@ -200,6 +251,15 @@ export default function HomeScreen() {
   const greeting = getGreeting(now);
   const { unreadCount } = useNotifications();
   const [activeFamily, setActiveFamily] = useState<Family | null>(null);
+  const [familyMembersState, setFamilyMembersState] = useState<{
+    familyId: string;
+    members: FamilyMember[];
+    avatarUrls: Record<string, string>;
+  } | null>(null);
+  const [familyMembersError, setFamilyMembersError] = useState<{
+    familyId: string;
+    message: string;
+  } | null>(null);
   const unreadMessageCount = useUnreadMessages(activeFamily?.id, profile?.id);
   const [upcomingEvents, setUpcomingEvents] = useState<FamilyEvent[]>([]);
   const [eventsError, setEventsError] = useState<string | null>(null);
@@ -213,6 +273,56 @@ export default function HomeScreen() {
     day: 'numeric',
     weekday: 'long',
   }).format(now);
+
+  useEffect(() => {
+    if (!activeFamily) return;
+    let active = true;
+
+    void getFamilyMembers(activeFamily.id)
+      .then(async (members) => {
+        if (!active) return;
+        setFamilyMembersState({ familyId: activeFamily.id, members, avatarUrls: {} });
+        const avatarPaths = [...new Set(members.map((member) => member.avatar_path).filter(
+          (path): path is string => Boolean(path),
+        ))];
+        const avatarUrls: Record<string, string> = {};
+        let failedAvatarCount = 0;
+
+        if (avatarPaths.length > 0) {
+          const { data, error } = await supabase.storage.from('avatars').createSignedUrls(avatarPaths, 3600);
+          if (error) throw new Error(error.message);
+          for (const item of data ?? []) {
+            if (item.path && item.signedUrl) avatarUrls[item.path] = item.signedUrl;
+            if (item.error) failedAvatarCount += 1;
+          }
+        }
+
+        if (!active) return;
+        setFamilyMembersState({ familyId: activeFamily.id, members, avatarUrls });
+        setFamilyMembersError(
+          failedAvatarCount > 0
+            ? {
+                familyId: activeFamily.id,
+                message: `${failedAvatarCount} családtag profilképe nem érhető el.`,
+              }
+            : null,
+        );
+      })
+      .catch((caught: unknown) => {
+        if (active) {
+          setFamilyMembersError(
+            {
+              familyId: activeFamily.id,
+              message: caught instanceof Error ? caught.message : 'A családtagok betöltése sikertelen.',
+            },
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeFamily]);
 
   useEffect(() => {
     if (!activeFamily) return;
@@ -240,6 +350,25 @@ export default function HomeScreen() {
   const todayEventCount = upcomingEvents.filter(
     (event) => new Date(event.starts_at).toDateString() === now.toDateString(),
   ).length;
+  const loadedFamily =
+    familyMembersState?.familyId === activeFamily?.id ? familyMembersState : null;
+  const familyMembers = loadedFamily?.members ?? [];
+  const avatarUrls = loadedFamily?.avatarUrls ?? {};
+  const visibleFamilyMembers: FamilyMember[] =
+    familyMembers.length > 0
+      ? familyMembers
+      : profile
+        ? [
+            {
+              profile_id: profile.id,
+              display_name: profile.display_name,
+              birth_date: null,
+              avatar_path: profile.avatar_path,
+              access_role: 'member',
+              nickname: null,
+            },
+          ]
+        : [];
 
   function openRoute(route: HomeRoute) {
     if ((route === '/invite-member' || route === '/create-event') && activeFamily) {
@@ -321,21 +450,16 @@ export default function HomeScreen() {
           contentContainerStyle={styles.peopleRow}
           showsHorizontalScrollIndicator={false}
         >
-          <View style={styles.person}>
-            <View style={[styles.avatarRing, { borderColor: palette.primary }]}>
-              <View style={[styles.avatar, { backgroundColor: palette.primary }]}>
-                <Text style={styles.avatarText}>{userInitial}</Text>
-              </View>
-              <PresenceDot
-                visible={isProfileOnline(profile?.id)}
-                size={14}
-                style={StyleSheet.flatten([styles.onlineDot, { borderColor: palette.background }])}
-              />
-            </View>
-            <Text numberOfLines={1} style={[styles.personName, { color: palette.textPrimary }]}>
-              {firstName}
-            </Text>
-          </View>
+          {visibleFamilyMembers.map((member) => (
+            <FamilyMemberAvatar
+              key={member.profile_id}
+              member={member}
+              avatarUri={member.avatar_path ? avatarUrls[member.avatar_path] : undefined}
+              isOnline={isProfileOnline(member.profile_id)}
+              isCurrentProfile={member.profile_id === profile?.id}
+              palette={palette}
+            />
+          ))}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Családtag meghívása"
@@ -353,6 +477,11 @@ export default function HomeScreen() {
             <Text style={[styles.personName, { color: palette.textSecondary }]}>Meghívás</Text>
           </Pressable>
         </ScrollView>
+        {familyMembersError && familyMembersError.familyId === activeFamily?.id ? (
+          <Text style={[styles.errorText, { color: isDark ? '#FDA4AF' : '#C64052' }]}>
+            A családtagok avatarjai nem tölthetők be: {familyMembersError.message}
+          </Text>
+        ) : null}
 
         <View style={[styles.todayCard, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           <View style={styles.todayCardHeader}>
@@ -543,6 +672,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 26,
   },
+  avatarImage: { width: '100%', height: '100%', borderRadius: 26 },
   avatarText: { color: '#FFFFFF', fontSize: 20, fontWeight: '900' },
   onlineDot: {
     position: 'absolute',
